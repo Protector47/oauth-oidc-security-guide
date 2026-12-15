@@ -1,0 +1,18 @@
+- client_id: spa-good
+  application_type: spa
+  redirect_uris: [https://app.example.com/callback]
+  grant_types: [authorization_code, refresh_token]
+  token_endpoint_auth_method: none
+  require_pkce: true
+  code_challenge_method: S256
+  access_token_lifetime: 600
+  refresh_token_lifetime: 86400
+  refresh_token_rotation: true
+  allowed_cors_origins: [https://app.example.com]
+- client_id: spa-no-rotation
+  application_type: spa
+  redirect_uris: [https://app.example.com/callback]
+  grant_types: [authorization_code, refresh_token]
+  token_endpoint_auth_method: none
+  require_pkce: true
+  refresh_token_lifetime: 86400

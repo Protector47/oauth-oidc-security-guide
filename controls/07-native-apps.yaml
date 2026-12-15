@@ -1,0 +1,59 @@
+domain: native-apps
+title: Mobile and native apps
+guide: docs/06-mobile-and-native-apps.md
+controls:
+  - id: OA-38
+    title: Run the authorization request in the system browser, not an embedded webview
+    severity: high
+    why: >-
+      A webview gives the app full control over the login page: it can read the password, inject
+      script, and steal cookies. It also cuts the user off from passkeys and password managers, and
+      many IdPs block webviews outright.
+    implement: >-
+      iOS uses ASWebAuthenticationSession. Android uses Custom Tabs. Desktop apps open the default
+      browser with a loopback redirect. Use AppAuth or the platform SDK rather than writing this by
+      hand.
+    verify:
+      - Search the app code for WKWebView or WebView loading the authorization endpoint.
+      - Confirm the login screen shows the system browser UI on both platforms.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc8252#section-8.12
+      - https://www.rfc-editor.org/rfc/rfc8252#section-6
+
+  - id: OA-39
+    title: Prefer claimed https redirect URIs and use reverse domain custom schemes otherwise
+    severity: medium
+    why: >-
+      Any app can register a custom scheme like myapp://. If two apps claim it, the OS may hand the code
+      to the wrong one. PKCE stops redemption, but claimed https links remove the race.
+    implement: >-
+      Use Universal Links on iOS and verified App Links on Android with the association files hosted on
+      your domain. If a custom scheme is needed, use reverse domain notation (com.example.app:/callback)
+      and keep PKCE mandatory.
+    verify:
+      - >-
+        `python -m oauthguard.config_lint clients/*.yaml` reports no OAL015.
+      - >-
+        `curl -s https://app.example.com/.well-known/apple-app-site-association` and
+        `/.well-known/assetlinks.json` return the expected app identifiers.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc8252#section-7.2
+      - https://www.rfc-editor.org/rfc/rfc8252#section-7.1
+
+  - id: OA-40
+    title: Store tokens in Keychain or Keystore and ship no secrets in the binary
+    severity: high
+    why: >-
+      Tokens in SharedPreferences, UserDefaults, or plain files are readable from backups and rooted
+      devices. Embedded API keys and client secrets are extracted with standard tooling in minutes.
+    implement: >-
+      Refresh tokens go to the Keychain (kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly) or the
+      Android Keystore backed EncryptedSharedPreferences or equivalent. Access tokens stay in memory.
+      DPoP keys are generated in the secure enclave or StrongBox where available. No client secret in
+      the app.
+    verify:
+      - Review storage code for token writes and confirm the secure storage API is used.
+      - Run your mobile SAST on the release build and confirm no hardcoded client secrets.
+    references:
+      - https://mas.owasp.org/MASVS/controls/MASVS-STORAGE-1/
+      - https://www.rfc-editor.org/rfc/rfc8252#section-8.5

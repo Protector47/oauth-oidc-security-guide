@@ -1,0 +1,11 @@
+# Access token validation policy for the orders API.
+# CI runs: python -m oauthguard.token_policy examples/policies/orders-api.yaml
+issuer: https://idp.example.com
+audiences:
+  - https://api.example.com/orders
+algorithms:
+  - PS256
+leeway_seconds: 60
+max_lifetime_seconds: 3600
+required_claims: [iss, aud, exp, iat, sub, client_id]
+expected_typ: [at+jwt, application/at+jwt]

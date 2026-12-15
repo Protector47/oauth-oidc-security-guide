@@ -1,0 +1,102 @@
+domain: flows
+title: Flow and grant selection
+guide: docs/01-flow-selection.md
+controls:
+  - id: OA-01
+    title: Use the authorization code grant for every client that acts for a user
+    severity: critical
+    why: >-
+      Web apps, SPAs, mobile apps, and CLIs that sign users in all have the same safe option: the
+      authorization code grant with PKCE. Teams that pick a flow per platform end up with three flows,
+      three sets of bugs, and at least one front channel token leak.
+    implement: >-
+      Every user facing client uses response_type=code with PKCE. Tokens are only returned from the
+      token endpoint over a back channel. The authorization server allows only authorization_code and
+      refresh_token on these clients.
+    verify:
+      - >-
+        Export the client list from the authorization server and confirm every user facing client has
+        grant_types limited to authorization_code and refresh_token.
+      - >-
+        Run `python -m oauthguard.config_lint clients/*.yaml` and confirm no OAL004 or OAL005 findings.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9700#section-2.1
+      - https://www.rfc-editor.org/rfc/rfc6749#section-4.1
+
+  - id: OA-02
+    title: Restrict client credentials to machine to machine calls on dedicated clients
+    severity: high
+    why: >-
+      A client that can do both client_credentials and authorization_code can mint tokens with no user
+      in the loop using the same identity that users consented to. Logs and access reviews can no
+      longer tell a user action from a batch job.
+    implement: >-
+      Service clients get client_credentials only, with a scope set limited to the APIs they call.
+      User clients never get client_credentials. Tokens from client_credentials carry no sub that looks
+      like a user, and APIs reject them on endpoints that require a user.
+    verify:
+      - Search the client export for clients whose grant_types include client_credentials and any user grant.
+      - >-
+        Call a user only endpoint with a client_credentials token in a test environment and confirm a 403.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc6749#section-4.4
+      - https://www.rfc-editor.org/rfc/rfc9700#section-2.5
+
+  - id: OA-03
+    title: Use the device authorization grant only for input constrained devices
+    severity: medium
+    why: >-
+      The device flow lets a user approve a session started somewhere else. That is the point for TVs
+      and CLIs, and it is also why it is used in consent phishing: an attacker starts the flow and sends
+      the user code to a victim.
+    implement: >-
+      Enable the device grant only on clients that need it (TVs, consoles, headless CLIs). User codes
+      expire in 10 minutes or less. The approval page shows the client name, the scopes, and a warning
+      to only continue if the user started the sign in. Polling honors the interval and slow_down.
+    verify:
+      - List clients with the urn:ietf:params:oauth:grant-type:device_code grant and confirm each one is a real device or CLI.
+      - Check expires_in on a device authorization response is 600 or less.
+      - Review the approval page text with the team that owns the IdP.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc8628#section-5
+      - https://www.rfc-editor.org/rfc/rfc9700
+
+  - id: OA-04
+    title: Disable the implicit grant and response types that return tokens in the front channel
+    severity: critical
+    why: >-
+      Implicit returns the access token in the URL fragment. It ends up in browser history, referrer
+      headers, proxy logs, and any script on the page. There is no PKCE, no refresh rotation, and no
+      way to sender constrain it. RFC 9700 says not to use it.
+    implement: >-
+      Remove implicit from grant_types on every client. Reject response_type values that contain token
+      (token, id_token token, code token). For OIDC, id_token alone in the front channel is allowed only
+      for legacy front channel sign in with a nonce, and the plan is still to move to code.
+    verify:
+      - >-
+        `python -m oauthguard.config_lint clients/*.yaml` reports no OAL004.
+      - >-
+        Send an authorization request with response_type=token for a test client and confirm the server
+        returns unsupported_response_type or unauthorized_client.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9700#section-2.1.2
+      - docs/10-migrating-off-implicit-and-ropc.md
+
+  - id: OA-05
+    title: Disable the resource owner password credentials grant
+    severity: critical
+    why: >-
+      ROPC hands the user password to the client. It breaks MFA and phishing resistant sign in, trains
+      users to type passwords into apps, and lets one compromised client harvest credentials.
+    implement: >-
+      Remove the password grant from every client and from the authorization server where it can be
+      turned off globally. Legacy integrations move to authorization code, device flow, or client
+      credentials depending on who the actor is.
+    verify:
+      - >-
+        `python -m oauthguard.config_lint clients/*.yaml` reports no OAL005.
+      - >-
+        Call the token endpoint with grant_type=password for a test client and confirm unsupported_grant_type.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9700#section-2.4
+      - docs/10-migrating-off-implicit-and-ropc.md

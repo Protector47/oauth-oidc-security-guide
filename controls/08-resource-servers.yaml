@@ -1,0 +1,92 @@
+domain: resource-servers
+title: APIs and resource servers
+guide: docs/07-apis-and-resource-servers.md
+controls:
+  - id: OA-41
+    title: Enforce scopes on every endpoint and deny by default
+    severity: high
+    why: >-
+      APIs that validate the token and then skip the scope check treat every token as full access. New
+      endpoints added without a scope annotation are the usual gap.
+    implement: >-
+      Each route declares the scopes it needs. Middleware rejects requests whose token lacks them with
+      403 and WWW-Authenticate error="insufficient_scope". A route without a declaration fails a test,
+      not open.
+    verify:
+      - Run a test that enumerates registered routes and fails on any route with no scope requirement.
+      - Call a write endpoint with a read only token in a test environment and confirm a 403.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc6750#section-3.1
+      - https://www.rfc-editor.org/rfc/rfc9700#section-2.3
+
+  - id: OA-42
+    title: Check object level authorization in the API, not just scopes
+    severity: critical
+    why: >-
+      A scope says what kind of action a client may take. It does not say which records. A token with
+      invoices.read must still only read the caller's invoices. Most OAuth protected API breaches are
+      plain BOLA.
+    implement: >-
+      Every handler that loads a resource by id checks ownership or tenancy against sub and tenant
+      claims from the validated token. Do not trust user or tenant ids from the request body or path
+      over token claims.
+    verify:
+      - Add tests that request another tenant's object with a valid token and expect 403 or 404.
+      - Review the authorization helper used by each handler during design review.
+    references:
+      - https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/
+      - https://www.rfc-editor.org/rfc/rfc9068#section-5
+
+  - id: OA-43
+    title: Give each API its own audience and do not pass user tokens downstream
+    severity: high
+    why: >-
+      If service A forwards the user's token to service B, any compromise of A or any token accepted by
+      A works at B. Shared audiences across APIs turn one token into access everywhere.
+    implement: >-
+      Each API has a distinct audience. Clients request tokens for a specific resource (RFC 8707
+      resource indicators where supported). Service to service calls use token exchange (RFC 8693) to
+      get a narrowed token for the downstream audience, or client credentials when no user context is
+      needed.
+    verify:
+      - List API audiences and confirm none are shared.
+      - Trace one request path across services and confirm each hop presents a token with its own aud.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc8693
+      - https://www.rfc-editor.org/rfc/rfc8707
+      - https://www.rfc-editor.org/rfc/rfc9700#section-2.3
+
+  - id: OA-44
+    title: Introspect opaque tokens with client authentication and bounded caching
+    severity: medium
+    why: >-
+      Unauthenticated introspection endpoints let anyone test stolen tokens. Caching introspection
+      results past the token's expiry or past a revocation defeats the reason to use opaque tokens.
+    implement: >-
+      Resource servers authenticate to the introspection endpoint. Cache positive results for at most a
+      minute or until exp, whichever is sooner. Treat active false, timeouts, and errors as invalid (fail
+      closed). Check aud and scope from the introspection response too.
+    verify:
+      - Call the introspection endpoint without credentials and confirm a 401.
+      - Revoke a token and confirm the API rejects it within the cache window.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc7662#section-4
+      - https://www.rfc-editor.org/rfc/rfc7662#section-2.2
+
+  - id: OA-45
+    title: Design scopes around least privilege and keep consent meaningful
+    severity: medium
+    why: >-
+      A single api scope or an admin scope that every client requests makes consent meaningless and
+      access reviews impossible. Scopes that cannot be split later end up granted to everything.
+    implement: >-
+      Scopes are named resource.action (orders.read, orders.write). Admin and destructive actions get
+      separate scopes that only specific clients may request. Clients request the minimum at sign in
+      and ask for more incrementally. Scopes are not used for per user permissions; that is the API's
+      authorization layer.
+    verify:
+      - Review the scope list for catch all scopes and check which clients may request each one.
+      - For each client, compare requested scopes to the API calls it makes.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9700#section-2.3
+      - https://www.rfc-editor.org/rfc/rfc6749#section-3.3

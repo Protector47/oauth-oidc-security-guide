@@ -1,0 +1,7 @@
+{
+  "issuer": "http://idp.example.com",
+  "audiences": [],
+  "algorithms": ["RS256", "HS256", "none"],
+  "leeway_seconds": 3600,
+  "max_lifetime_seconds": 604800
+}

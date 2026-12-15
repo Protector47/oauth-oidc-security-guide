@@ -1,0 +1,145 @@
+domain: token-validation
+title: Token validation
+guide: docs/03-token-validation.md
+controls:
+  - id: OA-19
+    title: Verify JWT signatures with a maintained library and an explicit algorithm allowlist
+    severity: critical
+    why: >-
+      Hand written JWT parsing gets alg handling, base64url, and key selection wrong. Libraries called
+      without an algorithm list will trust the alg in the header, which the attacker controls.
+    implement: >-
+      Use a maintained JOSE library and always pass the allowed algorithms from config, normally one
+      asymmetric algorithm such as RS256, PS256, or ES256. Decode without verification only in
+      debugging tools, never in request paths. Wrap the library with a policy check such as
+      oauthguard.token_policy.check_policy at startup.
+    verify:
+      - Grep for jwt.decode calls and confirm each passes algorithms and has verification enabled.
+      - >-
+        `python -m oauthguard.token_policy policies/*.yaml` prints ok for every service policy.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc8725#section-3.1
+      - https://www.rfc-editor.org/rfc/rfc9068#section-4
+
+  - id: OA-20
+    title: Reject unsigned tokens and alg none
+    severity: critical
+    why: >-
+      A validator that accepts alg none accepts any token anyone writes. This still turns up in custom
+      middleware and in libraries configured with an empty algorithm list.
+    implement: >-
+      none never appears in the allowlist. Tokens with alg none, a missing alg, or an empty signature
+      are rejected before any claim is read.
+    verify:
+      - Unit test the validator with a token whose header is alg none and confirm rejection.
+      - The test suite in this repo covers this case in tests/test_token_policy.py.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc8725#section-2.1
+      - https://www.rfc-editor.org/rfc/rfc8725#section-3.1
+
+  - id: OA-21
+    title: Bind each verification key to one algorithm so HS and RS cannot be confused
+    severity: critical
+    why: >-
+      If a validator accepts both HS256 and RS256 and selects the algorithm from the header, the public
+      RSA key can be used as an HMAC secret. The public key is public, so anyone can sign.
+    implement: >-
+      Do not mix HMAC and asymmetric algorithms in one policy. After selecting a key by kid, check the
+      key kty matches the alg family (RSA for RS and PS, EC for ES, OKP for EdDSA), the key alg if set
+      equals the token alg, and use is sig.
+    verify:
+      - >-
+        `python -m oauthguard.token_policy policies/*.yaml` flags any policy mixing HS and asymmetric algorithms.
+      - Unit test with an HS256 header and an RSA kid and confirm rejection.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc8725#section-2.1
+      - https://www.rfc-editor.org/rfc/rfc8725#section-3.1
+
+  - id: OA-22
+    title: Load keys only from the configured issuer JWKS and handle rotation by kid
+    severity: high
+    why: >-
+      jku, x5u, jwk, and x5c in a JWT header let the token tell you which key to trust. Accepting them
+      means accepting attacker keys. A validator that refetches JWKS on every unknown kid can also be
+      used to hammer the IdP.
+    implement: >-
+      The JWKS URL comes from the issuer metadata in config, not from the token. Header key parameters
+      are rejected. Keys are cached with a TTL. On an unknown kid, refetch once with a rate limit, then
+      fail. kid must be unique in the set.
+    verify:
+      - Unit test with a jku header and confirm rejection.
+      - Rotate a signing key in a test tenant and confirm services pick up the new key without a restart.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc8725#section-3.10
+      - https://openid.net/specs/openid-connect-core-1_0.html#RotateSigKeys
+
+  - id: OA-23
+    title: Check iss by exact match and aud against this API's identifier
+    severity: critical
+    why: >-
+      Without an audience check, a token issued for any API in the tenant, or for a third party app on
+      the same IdP, works against yours. Without an issuer check, tokens from another tenant on a multi
+      tenant IdP are accepted.
+    implement: >-
+      iss must equal the configured issuer string exactly. aud must contain this API's identifier. For
+      multi tenant IdPs, validate the tenant claim against an allowlist as well. Required claims are
+      iss, aud, exp, iat, and sub.
+    verify:
+      - Present a token minted for another API in the same tenant and confirm a 401.
+      - Review the validator config for each API and confirm the audience is specific to that API.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9068#section-4
+      - https://www.rfc-editor.org/rfc/rfc8725#section-3.8
+      - https://www.rfc-editor.org/rfc/rfc8725#section-3.9
+
+  - id: OA-24
+    title: Enforce exp, nbf, and iat with a small clock skew and a maximum lifetime
+    severity: high
+    why: >-
+      Large leeway values are added to work around one broken clock and stay forever. A five hour skew
+      turns a five minute token into a five hour one.
+    implement: >-
+      Leeway is 60 seconds by default and never above 300. Tokens without exp are rejected. The
+      validator also rejects tokens whose exp minus iat exceeds the expected lifetime, which catches
+      misconfigured clients and forged long lived tokens.
+    verify:
+      - Check leeway values in service config; none above 300.
+      - Unit test a token issued 2 hours ago with a 1 hour lifetime and confirm rejection.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc7519#section-4.1.4
+      - https://www.rfc-editor.org/rfc/rfc9068#section-4
+
+  - id: OA-25
+    title: Accept only access tokens at APIs and only ID tokens at the client
+    severity: high
+    why: >-
+      ID tokens are meant for the client. Their audience is the client_id, they often have a longer
+      lifetime, and they can end up in places access tokens should not. An API that accepts an ID token
+      as a bearer token lets any client that receives one call the API.
+    implement: >-
+      Access tokens use typ at+jwt (RFC 9068) and APIs require it. APIs reject tokens whose aud is a
+      client_id. Clients never forward an ID token to an API.
+    verify:
+      - Present an ID token to an API in a test environment and confirm a 401.
+      - Confirm the IdP is configured to issue at+jwt for your APIs, or document the compensating check.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9068#section-2.1
+      - https://www.rfc-editor.org/rfc/rfc8725#section-3.11
+
+  - id: OA-26
+    title: Validate ID tokens fully at the client
+    severity: high
+    why: >-
+      Clients that read the email claim from an unvalidated ID token can be signed in as anyone. The
+      most common bug is trusting an ID token returned from a front channel without checking aud or
+      nonce.
+    implement: >-
+      The client validates signature with the issuer JWKS, iss, aud contains its client_id, azp when
+      present, exp, iat, nonce, and at_hash or c_hash when the flow requires them. The client keys users
+      on iss plus sub, not on email.
+    verify:
+      - Read the callback code and confirm each check is present or done by a certified library.
+      - Confirm user records are keyed on iss and sub.
+    references:
+      - https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation
+      - https://openid.net/specs/openid-connect-core-1_0.html#ClaimStability

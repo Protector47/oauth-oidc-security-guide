@@ -1,0 +1,126 @@
+domain: authorization-servers
+title: Authorization server operation
+guide: docs/08-authorization-server-operators.md
+controls:
+  - id: OA-46
+    title: Use pushed authorization requests for confidential clients and require them for high value flows
+    severity: medium
+    why: >-
+      Authorization requests in the front channel can be read and changed by the browser, extensions,
+      and anything logging URLs. PAR moves the request to an authenticated back channel call and the
+      browser only carries a request_uri.
+    implement: >-
+      Enable PAR (RFC 9126). Confidential clients send authorization parameters to the PAR endpoint and
+      redirect with request_uri. For payment, admin, and data export clients, set
+      require_pushed_authorization_requests. request_uri values are single use and expire in 60 seconds
+      or less.
+    verify:
+      - Discovery metadata includes pushed_authorization_request_endpoint.
+      - For a client with PAR required, send a plain front channel request and confirm rejection.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9126#section-2
+      - https://openid.net/specs/fapi-security-profile-2_0-final.html
+
+  - id: OA-47
+    title: Use signed request objects or FAPI 2.0 where request integrity matters
+    severity: medium
+    why: >-
+      For open banking style and high value authorizations, the server must know the request came from
+      the client unmodified, including fine grained authorization details.
+    implement: >-
+      Use JAR (RFC 9101) with request objects signed by the client key, or the FAPI 2.0 Security
+      Profile (PAR, PKCE, sender constrained tokens, private_key_jwt or mTLS, iss in response) for
+      clients handling payments or regulated data. Pick one profile and enforce it per client.
+    verify:
+      - List clients flagged high value and confirm each is configured for the chosen profile.
+      - Run the OpenID Foundation conformance suite against the authorization server in a test environment.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9101
+      - https://openid.net/specs/fapi-security-profile-2_0-final.html
+      - https://openid.net/specs/fapi-attacker-model-2_0-final.html
+
+  - id: OA-48
+    title: Show the real client identity and scopes on consent and never auto approve third party clients
+    severity: high
+    why: >-
+      Consent phishing works because users see a familiar name and a list of scopes they do not read.
+      Silent consent for any client registered in the tenant turns one malicious registration into data
+      access.
+    implement: >-
+      The consent screen shows the verified client name, publisher, the redirect domain, and each scope
+      in plain language. First party clients may skip consent only if listed explicitly. Third party
+      clients always show consent and high risk scopes need admin approval.
+    verify:
+      - Review the consent screen for a new test client and confirm the redirect domain is visible.
+      - Export the list of clients configured to skip consent and confirm each is first party.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.15
+      - https://www.rfc-editor.org/rfc/rfc6819#section-4.2.3
+
+  - id: OA-49
+    title: Keep signing keys in KMS or HSM and rotate them with overlap
+    severity: high
+    why: >-
+      Whoever holds the token signing key can mint any token for any API. Rotation that removes the old
+      key at the same moment it adds the new one breaks every service with a cached JWKS.
+    implement: >-
+      Signing keys are generated and used in a KMS or HSM. Publish the next key in the JWKS before using
+      it, sign with it after caches have refreshed, and keep the old key published until tokens signed
+      with it have expired. Emergency rotation is a rehearsed runbook step.
+    verify:
+      - Show the key creation and rotation history from the KMS.
+      - Confirm the JWKS contains only public keys (no d, p, q, or k members).
+    references:
+      - https://openid.net/specs/openid-connect-core-1_0.html#RotateSigKeys
+      - https://www.rfc-editor.org/rfc/rfc7517#section-5
+
+  - id: OA-50
+    title: Support RP initiated and back channel logout and end server side sessions
+    severity: medium
+    why: >-
+      Logging out of the app while the IdP session stays alive means the next visitor on a shared
+      machine is signed straight back in. Apps that never hear about IdP logout keep sessions alive.
+    implement: >-
+      Clients call the end_session_endpoint with id_token_hint and a registered post_logout_redirect_uri.
+      The authorization server sends back channel logout tokens to clients that register a
+      backchannel_logout_uri, and clients end the matching local session by sid or sub.
+    verify:
+      - Log out from the IdP in a test environment and confirm each registered client session ends.
+      - Confirm post_logout_redirect_uris are exact matches and pass OAL001 to OAL003.
+    references:
+      - https://openid.net/specs/openid-connect-rpinitiated-1_0.html
+      - https://openid.net/specs/openid-connect-backchannel-1_0.html
+
+  - id: OA-51
+    title: Lock down dynamic client registration and review client changes
+    severity: high
+    why: >-
+      Open dynamic registration lets anyone create a client with any redirect URI and a convincing
+      name. That is a ready made consent phishing kit on your own IdP.
+    implement: >-
+      Dynamic registration is disabled or requires an initial access token or a signed software
+      statement. Client creation and changes to redirect URIs, grants, and scopes are logged and
+      reviewed. Registration requests go through the lint in CI before they are applied.
+    verify:
+      - Send an unauthenticated registration request in a test environment and confirm rejection.
+      - Show the review record for the last three redirect URI changes.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc7591#section-3
+      - templates/client-registration-request.md
+
+  - id: OA-52
+    title: Publish authorization server metadata and have clients consume it from config
+    severity: medium
+    why: >-
+      Clients with hand typed endpoint URLs drift, skip issuer checks, and miss key rotation.
+      Metadata gives one source of truth for issuer, JWKS, and supported methods.
+    implement: >-
+      The authorization server publishes RFC 8414 or OIDC discovery metadata. Clients load it from the
+      configured issuer, confirm the issuer value in the document equals the configured issuer, and use
+      jwks_uri and endpoints from it.
+    verify:
+      - >-
+        `curl -s https://idp.example.com/.well-known/openid-configuration | jq -r .issuer` equals the configured issuer.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc8414#section-3.3
+      - https://openid.net/specs/openid-connect-discovery-1_0.html

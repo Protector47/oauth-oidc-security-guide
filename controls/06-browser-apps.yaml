@@ -1,0 +1,75 @@
+domain: browser-apps
+title: Browser apps and BFF
+guide: docs/05-browser-apps-and-bff.md
+controls:
+  - id: OA-34
+    title: Use a backend for frontend for SPAs that handle sensitive data
+    severity: high
+    why: >-
+      Any token the browser can read, XSS can read. A BFF keeps access and refresh tokens on the server
+      and gives the browser a session cookie that script cannot touch. XSS can still make requests
+      while the user is on the page, but it cannot take tokens away for later use.
+    implement: >-
+      The BFF is a confidential client. It runs the code flow, stores tokens server side, and proxies
+      API calls, adding the access token. The SPA talks only to the BFF on the same site. Use this for
+      admin consoles, finance, health, and anything with PII.
+    verify:
+      - Open the SPA in a test environment, check dev tools storage and network, and confirm no access or refresh token reaches the browser.
+    references:
+      - https://datatracker.ietf.org/doc/draft-ietf-oauth-browser-based-apps/
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.17
+
+  - id: OA-35
+    title: Protect the BFF session cookie and add CSRF protection to BFF endpoints
+    severity: high
+    why: >-
+      The BFF moves the target from the token to the session cookie. A cookie without HttpOnly can be
+      stolen by script. A cookie sent cross site can be used for CSRF on the proxy endpoints.
+    implement: >-
+      Session cookie uses the __Host- prefix, HttpOnly, Secure, SameSite=Strict or Lax, Path=/. State
+      changing BFF endpoints require a custom header (for example X-CSRF: 1) checked server side, and
+      CORS does not allow other origins. Sessions expire with the refresh token absolute lifetime.
+    verify:
+      - >-
+        `curl -sI https://app.example.com/bff/login` shows Set-Cookie with __Host-, HttpOnly, Secure, and SameSite.
+      - Send a POST to a BFF API route without the custom header and confirm a 403.
+    references:
+      - https://datatracker.ietf.org/doc/draft-ietf-oauth-browser-based-apps/
+      - https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html
+
+  - id: OA-36
+    title: Keep tokens out of localStorage, sessionStorage, and URLs
+    severity: high
+    why: >-
+      Web storage is readable by any script on the origin, including a compromised dependency. Tokens
+      in URLs end up in logs, history, and referrer headers.
+    implement: >-
+      If the browser must hold tokens (no BFF possible), keep them in memory or in a worker, make them
+      short lived, and bind them with DPoP using a non extractable key. Never put tokens in query
+      strings, and set Referrer-Policy to strict-origin-when-cross-origin or stricter.
+    verify:
+      - Grep the frontend for localStorage.setItem and sessionStorage.setItem calls that store tokens.
+      - Check proxy and CDN logs for access_token= in query strings.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.2
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.3
+
+  - id: OA-37
+    title: Limit CORS on token and API endpoints to exact origins and run a strict CSP
+    severity: high
+    why: >-
+      A wildcard CORS policy on the token endpoint or an API that accepts cookies lets any site use the
+      user's session. XSS defeats every browser token pattern, so CSP is part of the OAuth design.
+    implement: >-
+      allowed_cors_origins lists exact https origins. APIs do not reflect the Origin header. The SPA
+      ships a CSP with script-src limited to its own origin or nonces, no unsafe-inline, and
+      frame-ancestors set.
+    verify:
+      - >-
+        `python -m oauthguard.config_lint clients/*.yaml` reports no OAL014.
+      - >-
+        `curl -sI -H 'Origin: https://evil.example' https://api.example.com/v1/me` returns no
+        Access-Control-Allow-Origin for that origin.
+    references:
+      - https://cheatsheetseries.owasp.org/cheatsheets/Content_Security_Policy_Cheat_Sheet.html
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.16

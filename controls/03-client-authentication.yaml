@@ -1,0 +1,97 @@
+domain: client-authentication
+title: Client types and authentication
+guide: docs/02-client-types-and-authentication.md
+controls:
+  - id: OA-14
+    title: Authenticate confidential clients with private_key_jwt or mutual TLS
+    severity: high
+    why: >-
+      A client secret is a shared password. It gets pasted into config repos, CI variables, and support
+      tickets, and the authorization server has to store something that can verify it. A private key
+      never leaves the client and can sit in a KMS or HSM.
+    implement: >-
+      Confidential clients use private_key_jwt (RFC 7523) with keys published at a jwks_uri, or
+      tls_client_auth / self_signed_tls_client_auth (RFC 8705). client_secret_basic is allowed only for
+      low risk internal clients with a recorded exception and a rotation date. client_secret_jwt is not
+      used for new clients.
+    verify:
+      - >-
+        `python -m oauthguard.config_lint --fail-on low clients/*.yaml` lists every OAL012 finding;
+        each one has an exception record.
+      - Check token_endpoint_auth_methods_supported in discovery metadata includes private_key_jwt.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc7523#section-2.2
+      - https://www.rfc-editor.org/rfc/rfc8705#section-2
+      - https://www.rfc-editor.org/rfc/rfc9700#section-2.5
+
+  - id: OA-15
+    title: Register SPAs and native apps as public clients with no secret
+    severity: high
+    why: >-
+      Anything shipped to a browser or a device can be extracted. A "secret" in a mobile binary or a JS
+      bundle is public, and an authorization server that trusts it as client authentication gives every
+      user a way to impersonate the client.
+    implement: >-
+      SPA and native clients use token_endpoint_auth_method none, PKCE S256, and refresh token rotation
+      or sender constraining. Web and service clients never use none. If a mobile app needs a backend
+      secret, the call goes through the app's own backend.
+    verify:
+      - >-
+        `python -m oauthguard.config_lint clients/*.yaml` reports no OAL011.
+      - Search the mobile and web repos for client_secret and confirm no hits in shipped code.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc8252#section-8.5
+      - https://www.rfc-editor.org/rfc/rfc6749#section-2.1
+
+  - id: OA-16
+    title: Give every app one client per environment with only the grants and scopes it needs
+    severity: medium
+    why: >-
+      Shared clients mean shared redirect URIs, shared secrets, and shared blast radius. A staging app
+      using the production client can mint production tokens, and nobody can rotate a key without
+      breaking three teams.
+    implement: >-
+      One registration per application per environment, with an owner, grant_types, response_types,
+      redirect URIs, and allowed scopes set explicitly. Requests for scopes outside the allowed list are
+      rejected, not silently trimmed. Registration changes go through review using
+      templates/client-registration-request.md.
+    verify:
+      - Compare the client export to the application inventory; every client has an owner and one environment.
+      - Request an unregistered scope for a test client and confirm invalid_scope.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc7591#section-2
+      - templates/client-registration-request.md
+
+  - id: OA-17
+    title: Validate client assertions strictly at the authorization server
+    severity: high
+    why: >-
+      A private_key_jwt assertion that can be replayed, or that is accepted with any audience, is no
+      better than a static secret. Assertions get logged by proxies and debug middleware.
+    implement: >-
+      The authorization server checks iss and sub equal the client_id, aud is its issuer identifier
+      (RFC 9700 and FAPI 2.0 recommend the issuer rather than the token endpoint URL), exp is within a
+      few minutes, and jti has not been seen before within the assertion lifetime.
+    verify:
+      - Send the same assertion twice in a test tenant and confirm the second request fails with invalid_client.
+      - Send an assertion with aud set to another server and confirm it fails.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc7523#section-3
+      - https://openid.net/specs/fapi-security-profile-2_0-final.html
+
+  - id: OA-18
+    title: Store client credentials in a secret store and rotate them without downtime
+    severity: medium
+    why: >-
+      Client secrets and private keys are long lived and rarely rotated because nobody knows what
+      breaks. The ones that leak are usually in a .env file or a CI variable from years ago.
+    implement: >-
+      Secrets and private keys live in a secret manager or KMS, never in the repo or image. Clients with
+      private_key_jwt publish a jwks_uri so a new key can be added before the old one is removed.
+      Secrets rotate at least yearly and immediately after any exposure.
+    verify:
+      - Scan the repos for client_secret and PEM headers with your secret scanner; zero findings.
+      - For three clients, show the last rotation date and the procedure used.
+    references:
+      - https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html
+      - templates/leaked-token-runbook.md

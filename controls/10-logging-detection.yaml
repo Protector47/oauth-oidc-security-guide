@@ -1,0 +1,72 @@
+domain: logging-detection
+title: Logging and detection
+guide: docs/09-logging-and-detection.md
+controls:
+  - id: OA-53
+    title: Log token lifecycle events without logging token values
+    severity: high
+    why: >-
+      Responders need to know who got which token, from which client, and when. They do not need the
+      token. Tokens in logs are tokens in the SIEM, the log vendor, and every support export.
+    implement: >-
+      Log issuance, refresh, revocation, introspection, and validation failures with client_id, sub,
+      jti, grant type, scopes, IP, user agent, and result. Never log Authorization headers, access
+      tokens, refresh tokens, codes, client secrets, or assertions. Redact them in middleware and in
+      error handlers.
+    verify:
+      - >-
+        Search the log platform for eyJ prefixes and Authorization: Bearer in the last 7 days; zero hits.
+      - Confirm a refresh event contains jti and client_id.
+    references:
+      - https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.9
+
+  - id: OA-54
+    title: Alert on refresh token reuse and authorization code reuse
+    severity: high
+    why: >-
+      Reuse is one of the few OAuth signals that is close to a direct indicator of theft. It is wasted
+      if it only shows up as an invalid_grant in a debug log.
+    implement: >-
+      The authorization server emits a distinct event for refresh token reuse and code reuse. The SIEM
+      raises an alert with user, client, and both IPs, and the runbook in templates/leaked-token-runbook.md
+      starts from that alert.
+    verify:
+      - Trigger refresh reuse in a test tenant and confirm the alert fires within 5 minutes.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.14.2
+      - templates/leaked-token-runbook.md
+
+  - id: OA-55
+    title: Alert on client authentication failures, redirect mismatches, and client config changes
+    severity: medium
+    why: >-
+      Spikes in invalid_client point at a leaked or brute forced secret. redirect_uri mismatches point
+      at probing or a broken deploy. New clients and redirect URI changes are how consent phishing and
+      persistence are set up.
+    implement: >-
+      Baseline invalid_client, invalid_grant, and redirect_uri mismatch rates per client and alert on
+      deviation. Alert on every new client, new redirect URI, new grant type, and new high risk scope
+      grant, routed to the IdP owner.
+    verify:
+      - Add a redirect URI to a test client and confirm the change alert fires.
+      - Show the dashboard with per client error rates.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.1
+      - docs/09-logging-and-detection.md
+
+  - id: OA-56
+    title: Count resource server validation failures by reason and alert on forgery signals
+    severity: medium
+    why: >-
+      A burst of alg none, unknown kid, wrong issuer, or bad signature failures is someone testing your
+      validator. Expired tokens are noise. Without a reason code the two look the same.
+    implement: >-
+      Resource servers log a fixed reason code for each rejection (expired, bad_signature, alg_not_allowed,
+      unknown_kid, iss_mismatch, aud_mismatch, typ_mismatch, dpop_invalid) and export counters. Alert
+      on any alg_not_allowed or header key parameter rejection, and on bad_signature above baseline.
+    verify:
+      - Send a test token with alg none to a staging API and confirm the alert fires.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc8725#section-3.1
+      - https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html

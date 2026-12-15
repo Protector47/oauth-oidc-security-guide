@@ -1,0 +1,32 @@
+{
+  "_comment": "Deliberately risky legacy registrations. Run the linter on this file to see each rule fire. Not for use.",
+  "clients": [
+    {
+      "client_id": "legacy-spa",
+      "application_type": "spa",
+      "redirect_uris": ["https://*.example.com/callback", "http://app.example.com/cb"],
+      "grant_types": ["implicit", "refresh_token"],
+      "response_types": ["id_token token"],
+      "token_endpoint_auth_method": "client_secret_post",
+      "access_token_lifetime": 86400,
+      "allowed_cors_origins": ["*"]
+    },
+    {
+      "client_id": "legacy-mobile",
+      "application_type": "native",
+      "redirect_uris": ["myapp://callback", "http://localhost:8080/cb"],
+      "grant_types": ["authorization_code", "password", "refresh_token"],
+      "token_endpoint_auth_method": "none",
+      "code_challenge_method": "plain",
+      "refresh_token_lifetime": 0
+    },
+    {
+      "client_id": "legacy-portal",
+      "application_type": "web",
+      "redirect_uris": ["https://portal.example.com/cb#done"],
+      "grant_types": ["authorization_code", "client_credentials"],
+      "token_endpoint_auth_method": "client_secret_basic",
+      "require_pkce": false
+    }
+  ]
+}

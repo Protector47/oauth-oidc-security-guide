@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="1" stop-color="#0f2547"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="300" fill="url(#bg)"/>
+  <g font-family="Consolas, Menlo, monospace" font-size="13" fill="#64748b">
+    <text x="60" y="70">PASS  OA-08   PKCE S256 required, plain rejected</text>
+    <text x="60" y="94">PASS  OA-06   redirect_uri exact match</text>
+    <text x="60" y="118" fill="#60a5fa">FAIL  OA-21   allowlist mixes HS256 and RS256</text>
+    <text x="60" y="142">PASS  OA-23   aud = api.example.com/orders</text>
+    <text x="60" y="166">PASS  OA-27   refresh rotation, reuse revokes family</text>
+    <text x="60" y="190" fill="#60a5fa">FAIL  OA-04   implicit grant still enabled</text>
+  </g>
+  <path d="M560 60 v150" stroke="#334155" stroke-width="2"/>
+  <g fill="none" stroke="#60a5fa" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="110" y="232" width="56" height="36" rx="6"/>
+    <path d="M124 250 h28"/>
+    <path d="M176 250 H250"/>
+    <path d="M240 242 L250 250 L240 258"/>
+    <rect x="262" y="232" width="56" height="36" rx="6"/>
+    <circle cx="290" cy="250" r="7"/>
+    <path d="M328 250 H402"/>
+    <path d="M392 242 L402 250 L392 258"/>
+    <path d="M414 232 L440 224 L466 232 V248 C466 260 454 268 440 272 C426 268 414 260 414 248 Z"/>
+  </g>
+  <text x="600" y="132" fill="#f8fafc" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="38" font-weight="700">OAuth and OIDC Security Guide</text>
+  <text x="600" y="174" fill="#cbd5e1" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="20">Flows, PKCE, token validation, refresh, DPoP, and APIs</text>
+  <text x="600" y="214" fill="#94a3b8" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16">Maintained by Protector47</text>
+</svg>

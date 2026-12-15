@@ -1,0 +1,152 @@
+domain: authorization-request
+title: Authorization request and response
+guide: docs/01-flow-selection.md
+controls:
+  - id: OA-06
+    title: Register exact redirect URIs and match them by exact string comparison
+    severity: critical
+    why: >-
+      Pattern or prefix matching on redirect_uri is the classic way codes leak. A wildcard subdomain, a
+      path prefix, or an open redirect on the client turns into code theft. The authorization server
+      must not be smarter than a string compare.
+    implement: >-
+      Clients register full redirect URIs. The authorization server compares the request value to the
+      registered list with exact string matching (the only exception is the port on loopback redirects
+      for native apps). No wildcards, no regex. The client has no open redirect on its callback path,
+      and the authorization server does not redirect to an unregistered URI on error.
+    verify:
+      - >-
+        `python -m oauthguard.config_lint clients/*.yaml` reports no OAL001 or OAL016.
+      - >-
+        In a test tenant, send an authorization request with the registered URI plus an extra path segment
+        or query parameter and confirm the server shows an error page instead of redirecting.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.1
+      - https://www.rfc-editor.org/rfc/rfc9700#section-2.1
+
+  - id: OA-07
+    title: Use https redirect URIs, loopback IPs for native apps, and no fragments
+    severity: high
+    why: >-
+      An http redirect URI sends the code over a network anyone on the path can read. localhost can be
+      resolved to something else by a hostile resolver or hosts file. Fragments in a registered URI are
+      not allowed by the spec and break response handling.
+    implement: >-
+      Web redirect URIs use https. Native apps use claimed https URIs, reverse domain custom schemes, or
+      http on 127.0.0.1 or [::1] with any port. No userinfo, no fragment, absolute URIs only.
+    verify:
+      - >-
+        `python -m oauthguard.config_lint clients/*.yaml` reports no OAL002 or OAL003.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc8252#section-7.3
+      - https://www.rfc-editor.org/rfc/rfc8252#section-8.3
+
+  - id: OA-08
+    title: Require PKCE for every authorization code client, including confidential clients
+    severity: critical
+    why: >-
+      PKCE binds the code to the client instance that started the flow. Without it a stolen or injected
+      code can be redeemed. RFC 9700 requires it for public clients and recommends it for confidential
+      ones because it also stops code injection.
+    implement: >-
+      The authorization server rejects authorization requests without code_challenge for every client.
+      The client generates a fresh code_verifier (at least 43 characters from a CSPRNG) per request and
+      keeps it bound to the user session that started the flow.
+    verify:
+      - >-
+        `python -m oauthguard.config_lint clients/*.yaml` reports no OAL006.
+      - >-
+        Send an authorization request without code_challenge for a confidential test client and confirm
+        it is rejected with invalid_request.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc7636
+      - https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1
+
+  - id: OA-09
+    title: Accept only S256 as the PKCE code challenge method
+    severity: high
+    why: >-
+      With plain, the challenge is the verifier. Anyone who sees the authorization request (logs,
+      referrer, a malicious app on the device) can redeem the code. Servers that accept plain as a
+      fallback also allow downgrade when the method parameter is dropped.
+    implement: >-
+      The authorization server advertises code_challenge_methods_supported as S256 only and rejects
+      plain and requests with a challenge but no method. Clients always send S256.
+    verify:
+      - >-
+        `curl -s https://idp.example.com/.well-known/openid-configuration | jq .code_challenge_methods_supported`
+        returns only S256.
+      - >-
+        `python -m oauthguard.config_lint clients/*.yaml` reports no OAL007.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc7636#section-4.2
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.8
+
+  - id: OA-10
+    title: Bind state to the user session and use it once
+    severity: high
+    why: >-
+      Without a session bound state, an attacker can complete a flow with their own code in the
+      victim's browser (login CSRF). The victim ends up signed in as the attacker and uploads data into
+      the attacker's account.
+    implement: >-
+      The client stores state (or relies on PKCE with the verifier stored per session, as RFC 9700
+      allows) in the server side session or a signed, HttpOnly cookie scoped to the callback. The
+      callback rejects missing, mismatched, or reused state and clears it after use.
+    verify:
+      - Replay a captured callback URL in a fresh browser session in a test environment and confirm it fails.
+      - Read the callback handler and confirm the state comparison happens before the code exchange.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9700#section-2.1
+      - https://www.rfc-editor.org/rfc/rfc6749#section-10.12
+
+  - id: OA-11
+    title: Send and check nonce on every OIDC authentication request
+    severity: high
+    why: >-
+      nonce ties the ID token to the browser session that asked for it. Without it a captured ID token
+      can be replayed into another session.
+    implement: >-
+      The client generates a random nonce per request, stores it with the session, and rejects any ID
+      token whose nonce claim does not match. The nonce is single use.
+    verify:
+      - Unit test the callback with an ID token that has a different nonce and confirm it is rejected.
+    references:
+      - https://openid.net/specs/openid-connect-core-1_0.html#NonceNotes
+      - https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation
+
+  - id: OA-12
+    title: Defend against mix-up when a client talks to more than one authorization server
+    severity: medium
+    why: >-
+      A client that supports several IdPs can be tricked into sending a code from the honest server to
+      the attacker's token endpoint. This matters for any client with a "sign in with" list or tenant
+      selection.
+    implement: >-
+      The authorization server returns iss in the authorization response (RFC 9207) and advertises
+      authorization_response_iss_parameter_supported. The client stores the expected issuer with the
+      state and rejects responses where iss does not match. If iss is not supported, use a distinct
+      redirect URI per authorization server.
+    verify:
+      - Check discovery metadata for authorization_response_iss_parameter_supported true.
+      - Unit test the callback with a mismatched iss and confirm it is rejected before the token call.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9207
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.4
+
+  - id: OA-13
+    title: Make authorization codes single use, short lived, and bound to client and redirect URI
+    severity: high
+    why: >-
+      Codes leak through logs, referrers, and browser history. A code that lives for 10 minutes and
+      can be redeemed twice gives an attacker a working window.
+    implement: >-
+      Codes expire in 60 seconds or less, can be redeemed once, and are bound to client_id,
+      redirect_uri, and the PKCE challenge. A second redemption attempt fails and revokes tokens already
+      issued from that code.
+    verify:
+      - In a test tenant, redeem a code twice and confirm the second call fails with invalid_grant.
+      - Confirm the access token from the first redemption stops working afterwards.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc6749#section-10.5
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.5

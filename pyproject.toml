@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oauthguard"
+version = "0.1.0"
+description = "Access token policy checks and OAuth client registration linting"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Muhammad Asim Shahzad (Protector47)" }]
+requires-python = ">=3.10"
+dependencies = ["PyYAML>=6"]
+
+[project.scripts]
+oauthguard-lint = "oauthguard.config_lint:main"
+oauthguard-policy = "oauthguard.token_policy:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

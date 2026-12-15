@@ -1,0 +1,126 @@
+domain: token-lifecycle
+title: Refresh tokens and sender constrained tokens
+guide: docs/04-refresh-and-sender-constrained-tokens.md
+controls:
+  - id: OA-27
+    title: Rotate refresh tokens for public clients on every use
+    severity: critical
+    why: >-
+      A refresh token in a SPA or mobile app is a long lived bearer credential on a device you do not
+      control. Without rotation, a stolen one works until it expires, often for months.
+    implement: >-
+      Every refresh returns a new refresh token and invalidates the old one. Public clients get refresh
+      tokens only with rotation enabled or with DPoP binding (RFC 9700 section 2.2.2). The client
+      replaces the stored token atomically so parallel refreshes do not trigger false reuse alerts.
+    verify:
+      - >-
+        `python -m oauthguard.config_lint clients/*.yaml` reports no OAL009.
+      - In a test tenant, refresh once and confirm the response contains a new refresh_token value.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9700#section-2.2.2
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.14
+
+  - id: OA-28
+    title: Revoke the whole refresh token family when an old refresh token is reused
+    severity: high
+    why: >-
+      Rotation only helps if reuse is treated as theft. When either the attacker or the user presents
+      an already rotated token, one of them has a copy, and the server cannot tell which.
+    implement: >-
+      The authorization server tracks the token family. Presenting a rotated token revokes every token
+      in the family, ends the session, and writes a security event (see OA-54). A short grace period
+      for network retries (a few seconds, same client, same DPoP key) is acceptable.
+    verify:
+      - In a test tenant, refresh twice with the same refresh token and confirm the second call fails and the newest token is also revoked.
+      - Confirm the reuse event appears in the SIEM.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.14.2
+      - docs/09-logging-and-detection.md
+
+  - id: OA-29
+    title: Set absolute and idle lifetimes on refresh tokens
+    severity: medium
+    why: >-
+      Sliding refresh tokens with no absolute limit keep a session alive forever. If a device is lost
+      or a token is copied, it never ages out.
+    implement: >-
+      Refresh tokens have an absolute lifetime (for example 30 days for consumer apps, 8 to 24 hours for
+      admin consoles) and an idle timeout. After the absolute limit the user signs in again.
+    verify:
+      - >-
+        `python -m oauthguard.config_lint clients/*.yaml` reports no OAL010.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.14.2
+      - https://www.rfc-editor.org/rfc/rfc6819#section-5.2.2
+
+  - id: OA-30
+    title: Keep access token lifetimes short
+    severity: medium
+    why: >-
+      Bearer access tokens cannot usually be recalled once issued to a JWT validating API. Lifetime is
+      the revocation mechanism.
+    implement: >-
+      Access tokens live 5 to 60 minutes. High privilege scopes get the short end. APIs enforce a
+      maximum lifetime in validation (OA-24) so a misconfigured client cannot stretch it.
+    verify:
+      - >-
+        `python -m oauthguard.config_lint clients/*.yaml` reports no OAL008.
+      - Decode a token from each client in a test environment and check exp minus iat.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9700#section-2.2.1
+      - https://www.rfc-editor.org/rfc/rfc6819#section-5.1.5.3
+
+  - id: OA-31
+    title: Sender constrain tokens for public clients with DPoP where the stack supports it
+    severity: high
+    why: >-
+      A stolen bearer token works from anywhere. DPoP binds the token to a key the client holds, so a
+      token copied out of logs or storage is useless without the private key.
+    implement: >-
+      Clients generate a non exportable key pair (WebCrypto extractable false, Keychain or Keystore on
+      mobile) and send DPoP proofs. The authorization server issues tokens with cnf.jkt. Resource
+      servers validate the proof: signature with the embedded public key, typ dpop+jwt, htm, htu, iat
+      window, jti replay cache, ath matching the token hash, and jkt matching cnf.
+    verify:
+      - Call an API with a DPoP bound token and no proof in a test environment and confirm a 401.
+      - Replay a proof with the same jti and confirm rejection.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc9449#section-4.3
+      - https://www.rfc-editor.org/rfc/rfc9449#section-7
+      - https://www.rfc-editor.org/rfc/rfc9700#section-2.2
+
+  - id: OA-32
+    title: Use mTLS bound tokens for confidential clients on high value APIs
+    severity: medium
+    why: >-
+      Service to service tokens for payments, admin, or data export APIs are worth stealing. If the
+      client already has a certificate, binding the token to it costs little.
+    implement: >-
+      Confidential clients authenticate with mTLS and receive tokens with cnf x5t#S256. The resource
+      server compares the thumbprint of the presented client certificate to cnf. If TLS terminates at a
+      proxy, the proxy forwards the certificate in a header that clients cannot set.
+    verify:
+      - Call the API with a valid token over a TLS connection using a different client certificate and confirm rejection.
+      - Confirm the proxy strips any incoming client certificate header from external requests.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc8705#section-3
+      - https://www.rfc-editor.org/rfc/rfc9700#section-4.13
+      - https://openid.net/specs/fapi-security-profile-2_0-final.html
+
+  - id: OA-33
+    title: Revoke tokens on logout, password reset, and account disable
+    severity: high
+    why: >-
+      Users expect logout and a password reset to end access. With refresh tokens left active, a stolen
+      device or an ex employee keeps access for weeks.
+    implement: >-
+      The client calls the revocation endpoint (RFC 7009) for the refresh token on logout. The
+      authorization server revokes all refresh tokens for the user on password reset, MFA reset, and
+      account disable. APIs that perform high risk actions introspect or check a revocation list instead
+      of relying on JWT expiry alone.
+    verify:
+      - Reset the password for a test user and confirm the old refresh token fails.
+      - Log out of each client and confirm the refresh token is revoked.
+    references:
+      - https://www.rfc-editor.org/rfc/rfc7009
+      - https://www.rfc-editor.org/rfc/rfc7662

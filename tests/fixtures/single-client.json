@@ -1,0 +1,9 @@
+{
+  "client_id": "partner-web",
+  "application_type": "web",
+  "redirect_uris": ["https://partner.example.com/callback"],
+  "grant_types": ["authorization_code"],
+  "token_endpoint_auth_method": "client_secret_basic",
+  "require_pkce": true,
+  "code_challenge_method": "S256"
+}
